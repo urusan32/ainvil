@@ -1,39 +1,72 @@
 # Ainvil end-to-end tests
 
-Integration tests that drive the real `index.html` in headless Firefox against a real ComfyUI server. The
-scenarios are written in Gherkin (`features/*.feature`) so they can be read and audited without reading code;
-the step definitions that carry them out are in `steps/`.
+Integration tests that drive the real `index.html` in Firefox. The scenarios are written in Gherkin
+(`features/*.feature`) so they can be read and audited without reading code; the step definitions that carry them
+out are in `features/steps/`. They run with [behave](https://behave.readthedocs.io/) and
+[Playwright](https://playwright.dev/python/).
 
-There is nothing to install: the Gherkin parser, the runner and the Firefox (Marionette) driver are small
-Python standard-library modules in `ainvil_bdd/`.
+By default they run against a **fake ComfyUI** inside the page, so they need no server and nothing they do leaves
+the browser. The same scenarios also run against a **live** ComfyUI server.
+
+## Setup
+
+```sh
+python3 -m venv tests/.venv
+tests/.venv/bin/pip install -r tests/requirements.txt
+tests/.venv/bin/playwright install firefox      # Playwright's own Firefox build, in ~/.cache/ms-playwright
+```
+
+For live runs, also tell the tests where your server is. The address stays out of the repository:
+
+```sh
+cp tests/settings.example.ini tests/settings.local.ini   # git-ignored
+# then edit [server] url in tests/settings.local.ini
+```
+
+`AINVIL_TEST_SERVER=URL` or `-D server=URL` override the file.
 
 ## Running
 
 ```sh
-python3 tests/run.py                                   # everything (about 10 minutes)
-python3 tests/run.py --tags '~@gpu'                    # skip the scenarios that generate images
-python3 tests/run.py tests/features/stash.feature      # one feature
-python3 tests/run.py tests/features/stash.feature:61   # one scenario (its line number)
-python3 tests/run.py -k "focused"                      # scenarios whose feature or name contains "focused"
-python3 tests/run.py --coverage                        # also report which functions of index.html ran
-python3 tests/run.py --dry-run                         # list scenarios and check that every step is defined
-python3 tests/run.py --headed -x -v                    # watch it, stop at the first failure, print every step
+tests/.venv/bin/behave tests/features                              # everything, fake server (about 4 minutes)
+tests/.venv/bin/behave tests/features/stash.feature                # one feature
+tests/.venv/bin/behave tests/features/stash.feature:61             # one scenario (its line number)
+tests/.venv/bin/behave tests/features -n focused                   # scenarios whose name matches "focused"
+tests/.venv/bin/behave tests/features --stop -f progress           # stop at the first failure, compact output
+tests/.venv/bin/behave tests/features --dry-run                    # check that every step is defined
+tests/.venv/bin/behave tests/features -D headed                    # watch it in a Firefox window
+tests/.venv/bin/behave tests/features -D coverage                  # also list the functions of index.html no scenario ran
+
+tests/.venv/bin/behave tests/features -D comfy=live                # against the live server (about 10 minutes)
+tests/.venv/bin/behave tests/features -D comfy=live --tags 'not @gpu'   # live, without generating images
 ```
 
-Requirements:
-
-- Firefox and Python 3.10+.
-- A ComfyUI server started with `--enable-cors-header` (and `--preview-method auto` for the live preview
-  scenario). The default is `http://10.0.0.137:8188/`; use `--server URL` or `AINVIL_TEST_SERVER` for another.
-- The server needs what the scenarios name: the Anima models (`models/anima/anima_baseV10.safetensors`, …), the
-  three Anima LoRAs, the OmniSR and Remacri upscale models and the comfyui-cads extension. MOSS is only used for
-  building workflows, never generated.
-
 A failing scenario prints the step that failed and why, and saves a screenshot to
-`tests/.out/<feature>-<line>.png`. `tests/.out/` also holds the reused Firefox profile and the coverage copy of
-the page; it is git-ignored.
+`tests/.out/<feature>-<line>.png`. `tests/.out/` also holds the coverage copy of the page; it is git-ignored.
 
-## Safety on the shared server
+## The fake ComfyUI
+
+`support/fake_comfy.js` is added to the page before Ainvil's script runs. It answers `fetch()` and WebSocket
+connections to `http://comfy.invalid:8188/` (the address the scenarios configure) and leaves every other URL
+alone. It implements the API Ainvil uses: `system_stats`, `object_info`, `prompt` (with ComfyUI-style validation
+errors), `queue`, `interrupt`, `history`, `view`, `upload/image` and `upload/mask`, and the WebSocket's status,
+progress and binary preview messages.
+
+Prompts run one at a time. A small executor computes the images for the node types Ainvil's workflows use (load,
+scale, model upscale, encode / sample / decode, repeat, composite through a mask, save), so image sizes, batches,
+seeds and Focused inpainting's paste-back are real results. KSampler takes 40 ms per step per 512×512 image and
+draws a seeded checkerboard instead of a picture. The fake's files and history last until the page reloads.
+
+Its `/object_info` is `fixtures/object_info.json`: the node types the workflows and tests use, recorded from a
+real server. Its model lists are only the workflows' default models plus `TEST_FILES`, so it doesn't depend on
+what is installed there. Record it again
+after adding node types to the workflows or when ComfyUI changes a node's inputs:
+
+```sh
+python3 tests/tools/record_object_info.py        # uses tests/settings.local.ini
+```
+
+## Live runs on a shared server
 
 - Every queued Generate prompt must contain `safe,`, and every Save Image node must save under `ainvil-test/`.
   A guard installed into the page refuses any other prompt before it reaches ComfyUI, so a mistake in a
@@ -43,34 +76,36 @@ the page; it is git-ignored.
 - Nothing is ever deleted, on the server or locally. Uploads land in the server's `input/ainvil/` like any
   Ainvil upload.
 - Generations are tiny (256×256, 4 steps) except where a scenario needs time to press Skip or Cancel.
+- The server needs the models the workflows in `workflows/` load by default, the few more the scenarios name
+  (`TEST_FILES` in `tools/record_object_info.py`: one more Anima model, two LoRAs and an OmniSR upscale model) and
+  the comfyui-cads extension, and it must run with `--enable-cors-header` (and `--preview-method auto` for the
+  live preview scenario). Other models on the server don't matter: scenarios check that a list has or lacks
+  certain entries, never its exact contents.
 
 ## Tags
 
 | Tag          | Meaning |
 |--------------|---------|
-| `@gpu`       | Runs generations on the server (a few seconds each). |
+| `@gpu`       | Generates images (on a live server, a few seconds each). |
 | `@js-errors` | The scenario expects the page to log uncaught errors; otherwise any uncaught error fails the scenario. |
-| `@wip`       | Skipped unless asked for with `--tags @wip`. |
 
-Tag expressions: `@a,@b` is either, `~@a` (or `not @a`) excludes, and `;` separates groups that must all match,
-e.g. `--tags '@gpu;~@wip'`.
+Tag expressions are behave's: `--tags '@gpu'`, `--tags 'not @gpu'`, `--tags '@gpu and not @js-errors'`.
 
 ## How it works
 
-- `ainvil_bdd/marionette.py` starts Firefox with `-marionette` and talks the Marionette protocol over a socket.
-- `ainvil_bdd/app.py` wraps the page: `js()` runs code in the page's global scope (so the app's `gen`, `config`,
-  `input`, … are visible), `wait()` polls in the page, and `reset()` gives every scenario a fresh Ainvil: empty
-  localStorage and Image Stash, the built-in configuration pointed at the test server.
-- `ainvil_bdd/page_helpers.js` is installed into the page after every load as `window.__t`. It records toasts,
+- `features/environment.py` starts one Firefox for the run and gives every scenario a fresh browser context, so
+  each starts from empty localStorage and Image Stash with the built-in configuration pointed at the test server.
+- `support/app.py` wraps the page: `js()` runs code in the page's global scope (so the app's `gen`, `config`,
+  `input`, … are visible), `wait()` polls in the page.
+- `support/page_helpers.js` is installed into the page after every load as `window.__t`. It records toasts,
   downloads (with their content, instead of saving files), confirmation dialogs and uncaught errors, and
-  simulates what WebDriver can't do headless: file pickers, drag and drop of files, paste, and canvas strokes.
-  It also finds buttons and fields the way a user does, by their visible text or label, optionally inside a
-  named section.
-- Layout drags use real WebDriver pointer actions; painting on the mask and image editors uses pointer events
-  at image-pixel coordinates.
-- `ainvil_bdd/comfy.py` talks to ComfyUI directly to check what Ainvil did (queue, uploads, object_info) and
-  builds PNGs with ComfyUI-style `prompt`/`workflow` text chunks.
-- `--coverage` runs an instrumented copy of the page in which every named function counts its calls, and lists
+  simulates file pickers, drag and drop of files, paste, and canvas strokes. It also finds buttons and fields the
+  way a user does, by their visible text or label, optionally inside a named section.
+- Layout drags use real mouse actions; painting on the mask and image editors uses pointer events at image-pixel
+  coordinates.
+- `support/comfy.py` is what the steps ask the server (version, combo options, queued prompts, uploaded files),
+  for the fake or the live one, and builds PNGs with ComfyUI-style `prompt`/`workflow` text chunks.
+- `-D coverage` runs an instrumented copy of the page in which every named function counts its calls, and lists
   the functions no scenario reached.
 
 ## Writing scenarios
@@ -83,9 +118,9 @@ When I click "Generate Workflow"
 When I click "Clear" in the Output Gallery          # "in …" names a section when the text isn't unique
 When I set "Seed" in Generation Parameters to "42"
 When I fill in
-  | Prompt | safe, a cat |
-  | Width  | 512         |
-  | Seed   | 7           | Generation Parameters |   # optional third column: the section
+  | Prompt                        | safe, a cat |
+  | Width                         | 512         |
+  | Seed in Generation Parameters | 7           |   # "<field> in <section>"
 Then "Steps" shows "30"
 Then the "Skip" button is hidden
 Then a toast says "Seed set to 3002"
@@ -108,9 +143,16 @@ Then the workflow sets
 And the sampler's model comes from "CADS ← LoRA bdl-AB10-01.safetensors ×0.8 ← UNETLoader"
 ```
 
-Step patterns use `{string}`, `{int}`, `{float}`, `{word}`, `{size}` (`320×240`), `{any}` and `{where}`
-(`in …`); see `ainvil_bdd/registry.py`. Test images are made in the page (a gradient, or flat colors with
-rectangles) from their name and size, e.g. `Given an input image "photo.png" of 320×240 pixels`.
+`<test server>` in a table value or a configuration doc string stands for the test server's address.
 
-`fixtures/` holds workflow files used by the scenarios; `fixtures/make_fixtures.py` rebuilds the derived ones
-from `workflows/txt2img-minworkflow.json`.
+Step definitions use `given` / `when` / `then` from `support/steps.py`, whose patterns take `{string}`, `{int}`,
+`{float}`, `{word}`, `{size}` (`320×240`), `{any}` and `{where}` (`in …`). A step matches the definitions of its
+keyword first, then those of the others; specific definitions win over the generic `{any}`/`{where}` ones.
+Test images are made in the page (a gradient, or flat colors with rectangles) from their name and size, e.g.
+`Given an input image "photo.png" of 320×240 pixels`. Every scenario has to pass against both the fake and a
+live server. Don't check a server list's exact contents (models, LoRAs, upscale models): check that it lists or
+doesn't list particular entries, so adding models to the server can't break a scenario. A model a new scenario
+needs goes in `TEST_FILES`; then record the fixture again.
+
+`fixtures/` holds workflow files used by the scenarios and the fake's `object_info.json`;
+`fixtures/make_fixtures.py` rebuilds the derived workflows from `workflows/txt2img-minworkflow.json`.

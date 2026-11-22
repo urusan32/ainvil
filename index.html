@@ -153,7 +153,8 @@ input[type=range] { width: 100%; margin-top: 10px; accent-color: var(--accent); 
 .searchsel select { flex: 1 1 auto; min-width: 0; }
 .searchsel input[type=search] { flex: 0 1 90px; }
 input[type=search] { background: var(--input); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; width: 100%; min-width: 0; }
-.lora-search { margin-bottom: 8px; }
+.lora-top { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.lora-top .lora-search { flex: 1; min-width: 0; margin: 0; }
 .lora-empty { color: var(--muted); font-size: 13px; }
 .custom-params { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .custom-params .full { grid-column: 1 / -1; }
@@ -460,9 +461,11 @@ table.map td:first-child .hint { display: block; }
 
     <section class="card" id="sec-lora">
       <h2>LoRA</h2>
-      <input type="search" id="loraSearch" class="lora-search" placeholder="Search LoRAs" spellcheck="false" title="Show only LoRAs whose names contain this text; + Add LoRA adds the first match">
+      <div class="lora-top">
+        <button id="btnAddLora">+ Add LoRA</button>
+        <input type="search" id="loraSearch" class="lora-search" placeholder="Search LoRAs" spellcheck="false" title="Show only LoRAs whose names contain this text; + Add LoRA adds the first match">
+      </div>
       <div id="loraList" class="lora-list"></div>
-      <div class="actions"><button id="btnAddLora">+ Add LoRA</button></div>
     </section>
   </div>
 </section>

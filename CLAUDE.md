@@ -52,12 +52,11 @@ The spec is `DESIGN.md`. The user-facing docs are `README.md`.
 - Nothing tracked here at the moment.
 
 ## Testing
-The end-to-end suite is `tests/` (see `tests/README.md`): Gherkin features in `tests/features`, steps in `tests/steps`, and a stdlib runner/Marionette driver in `tests/ainvil_bdd`. Run `python3 tests/run.py` (`--tags '~@gpu'` skips generations, `--coverage` lists functions no scenario reaches). Add or update scenarios when behavior changes.
-- Each scenario starts from empty storage with the default config pointed at the test server. The page helpers (`window.__t`) capture downloads, toasts and confirms, and simulate file pickers, drops, paste and canvas strokes.
+The end-to-end suite is `tests/` (see `tests/README.md`): Gherkin features in `tests/features`, step definitions in `tests/features/steps`, hooks in `tests/features/environment.py`, and `tests/support` (Playwright page wrapper, step-pattern bridge, fake ComfyUI). It uses behave + Playwright (Firefox) from the venv `tests/.venv` (test-only dependencies, `tests/requirements.txt`). Run `tests/.venv/bin/behave tests/features` (`-D comfy=live` uses the real server, `--tags 'not @gpu'` skips generations, `-D coverage` lists functions no scenario reaches). Add or update scenarios when behavior changes; they must pass against both the fake and the live server.
+- By default the scenarios run against `tests/support/fake_comfy.js`, a fake ComfyUI in the page (fetch + WebSocket for `http://comfy.invalid:8188/`, a small executor for the workflows' node types). Its `/object_info` is `tests/fixtures/object_info.json`, recorded by `tests/tools/record_object_info.py`; its model lists are only the workflows' defaults plus `TEST_FILES`. Scenarios check that a server list has or lacks entries, never its exact contents, so extra models on the server don't matter.
+- The live server's address is only in the git-ignored `tests/settings.local.ini` (template: `tests/settings.example.ini`). Never put it in checked-in files; in scenarios, `<test server>` stands for it.
+- Each scenario gets a fresh browser context (empty storage) with the default config pointed at the test server. The page helpers (`window.__t`) capture downloads, toasts and confirms, and simulate file pickers, drops, paste and canvas strokes.
 - A guard in the page refuses prompts without `safe,` or saving outside `ainvil-test/`.
-
-Headless Firefox driven over Marionette (raw socket, Python stdlib) works well for end-to-end checks against the test server.
-- Start Firefox with `-remote-allow-system-access` if you need the chrome context (e.g. to inspect `gContextMenu`).
 - Top-level `let`/`const` (`gen`, `config`, `gallery`) aren't on `window`; read them with an indirect `(0, window.eval)(…)`.
 - Include `safe,` in every test prompt.
 - Set the Filename prefix custom parameter to `ainvil-test/...` so test outputs land in one folder.

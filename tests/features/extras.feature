@@ -30,10 +30,10 @@ Feature: Extras: running custom workflows
     And the Extras output info says ""
 
   Scenario: The upscale model list can be searched
-    When I set "Search" in Extras to "omnisr x3"
-    Then "Upscale model" lists only
-      | 4x_foolhardy_Remacri.pth    |
-      | OmniSR_X3_DIV2K.safetensors |
+    When I set "Search" in Extras to "omnisr x2"
+    Then "Upscale model" lists "OmniSR_X2_DIV2K.safetensors"
+    When I set "Search" in Extras to "omnisr remacri"
+    Then "Upscale model" does not list "OmniSR_X2_DIV2K"
 
   Scenario: Running without an image explains what's missing
     When I click "Run" in Extras

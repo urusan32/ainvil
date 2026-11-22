@@ -3,10 +3,8 @@ import json
 import re
 import time
 
-from ainvil_bdd.registry import given, then, when
-from steps.common import TEST_PREFIX, download_bytes, downloaded, lit, rows
-
-GEN_TIMEOUT = 600   # seconds; the shared server may be busy with other work
+from support.helpers import GEN_TIMEOUT, TEST_PREFIX, download_bytes, lit, node, rows, wait_idle, wf
+from support.steps import given, then, when
 
 
 # ---------- form state ----------
@@ -45,21 +43,6 @@ def move_slider(ctx, v):
 @when('I type {string} into the model search')
 def model_search(ctx, q):
     ctx.app.set('Search', q, 'Main')
-
-
-@then('the model list is')
-def model_list(ctx):
-    want = [r[0] for r in rows(ctx, header=False)]
-    got = ctx.app.ev('[...document.querySelectorAll("#modelSelect option")].map((o) => o.textContent)')
-    if got != want:
-        raise AssertionError(f'Model list: {got}')
-
-
-@then('the model list has {int} entries')
-def model_count(ctx, n):
-    got = ctx.app.ev('document.querySelectorAll("#modelSelect option").length')
-    if got != n:
-        raise AssertionError(f'The model list has {got} entries')
 
 
 @then('the custom parameters are')
@@ -172,19 +155,6 @@ def download_workflow(ctx):
     if ctx.app.ev('document.querySelector("#genStatus").classList.contains("error")'):
         raise AssertionError('Generate Workflow failed: ' + ctx.app.ev('document.querySelector("#genStatus").textContent'))
     ctx.vars['wf'] = json.loads(download_bytes(ctx, '*-api.json'))
-
-
-def wf(ctx):
-    if 'wf' not in ctx.vars:
-        ctx.vars['wf'] = json.loads(download_bytes(ctx, '*-api.json'))
-    return ctx.vars['wf']
-
-
-def node(ctx, nid):
-    a = wf(ctx)
-    if str(nid) not in a:
-        raise AssertionError(f'The workflow has no node {nid}: {sorted(a, key=lambda k: int(k) if k.isdigit() else 0)}')
-    return a[str(nid)]
 
 
 def by_title(ctx, title):
@@ -355,10 +325,6 @@ def status_error(ctx, text):
 
 
 # ---------- generating ----------
-def wait_idle(ctx, timeout=GEN_TIMEOUT):
-    ctx.app.wait('!(0, window.eval)("busy")', timeout, 'The generation did not finish')
-
-
 @when('I generate')
 def generate(ctx):
     ctx.app.click('Generate', 'Main')

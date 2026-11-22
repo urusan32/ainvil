@@ -12,6 +12,9 @@ __pycache__/
 ainvil-config*.json
 *-api.json
 *.zip
+local.txt
 
-# Test runs (Firefox profile, coverage copy, failure screenshots)
+# Tests: local settings (server address), virtualenv, run output (coverage copy, failure screenshots)
+tests/settings.local.ini
+tests/.venv/
 tests/.out/

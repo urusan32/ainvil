@@ -1,6 +1,6 @@
 """Generate layout steps: columns, dragging sections by their headers, hiding and showing them."""
-from ainvil_bdd.registry import then, when
-from steps.common import rows
+from support.helpers import rows
+from support.steps import then, when
 
 SECTION = '''(() => {
   const s = [...document.querySelectorAll("#genColumns .card, #sectionPool .card")].find((c) => c.dataset.name === args[0]);
@@ -46,13 +46,9 @@ def drag_bottom(ctx, name, col):
 @when('I start dragging the {string} section and press Escape')
 def drag_escape(ctx, name):
     a = header_point(ctx, name)
-    m = ctx.app.m
-    m.command('WebDriver:PerformActions', {'actions': [{'type': 'pointer', 'id': 'mouse', 'parameters': {'pointerType': 'mouse'}, 'actions': [
-        {'type': 'pointerMove', 'duration': 0, 'x': int(a[0]), 'y': int(a[1]), 'origin': 'viewport'},
-        {'type': 'pointerDown', 'button': 0},
-        {'type': 'pointerMove', 'duration': 100, 'x': int(a[0]) + 600, 'y': int(a[1]) + 40, 'origin': 'viewport'}]}]})
+    ctx.app.mouse_drag([a, (a[0] + 600, a[1] + 40)], release=False)
     ctx.app.js('__t.key("Escape", {}, document.body);')
-    m.command('WebDriver:ReleaseActions')
+    ctx.app.page.mouse.up()
 
 
 @when('I click {string} on the {string} section')

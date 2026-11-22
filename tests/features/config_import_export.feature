@@ -12,7 +12,7 @@ Feature: Saving, exporting and importing the configuration
     And the downloaded file "ainvil-config.json" has
       | path                                  | value                    |
       | version                               | 1                        |
-      | connection.apiUrl                     | "http://10.0.0.137:8188/" |
+      | connection.apiUrl                     | <test server>             |
       | functionalWorkflows[0].name           | "Anima"                  |
       | functionalWorkflows[1].name           | "MOSS"                   |
       | functionalWorkflows[0].workflows.txt2img.workflow | <object>     |
@@ -90,7 +90,7 @@ Feature: Saving, exporting and importing the configuration
   Scenario: Imported preferences are cleaned up
     When I drop a file "partial.json" on the import box containing
       """
-      {"version": 1, "connection": {"apiUrl": "http://10.0.0.137:8188/"},
+      {"version": 1, "connection": {"apiUrl": "<test server>"},
        "clientPreferences": {"galleryColumns": 9, "maskColor": "#ABCDEF", "galleryClear": "sometimes",
                              "recentColors": ["#FF0000", "red", "#00ff00"],
                              "layouts": {"3": [["sec-main", "nope"], ["sec-gallery"], ["sec-input", "sec-main"]]},

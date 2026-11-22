@@ -24,8 +24,8 @@ Feature: Loading settings from a generated PNG
     And I set "Seed" in Generation Parameters to "31337"
     And I add a LoRA
     And I add a LoRA
-    And I set LoRA 1 to "models/anima/bdl-AB10-01.safetensors" with weight "0.7"
-    And I set LoRA 2 to "models/anima/galena-AB10-01.safetensors" with weight "0.4"
+    And I set LoRA 1 to "models/anima/mine/bdl-AB10-01.safetensors" with weight "0.7"
+    And I set LoRA 2 to "models/anima/mine/galena-AB10-01.safetensors" with weight "0.4"
     And I check "Enable CADS"
     And I set "Noise scale" to "0.2"
     And I uncheck "Automatic"
@@ -35,19 +35,19 @@ Feature: Loading settings from a generated PNG
     And I drop a PNG made with that workflow on the Main section
     Then the status says "Loaded settings from ComfyUI_00001_.png (Anima, txt2img)."
     And the form shows
-      | Prompt          | safe, a castle in the clouds                |
-      | Negative Prompt | lowres                                      |
-      | Width           | 832                                         |
-      | Height          | 1216                                        |
-      | Batch size      | 2                                           |
-      | Steps           | 14                                          |
-      | CFG             | 6                                           |
-      | Sampler         | euler                                       |
-      | Scheduler       | karras                                      |
-      | Model           | models/anima/anima_aestheticV11.safetensors |
-      | Seed            | 31337 | Generation Parameters               |
-      | Noise scale     | 0.2                                         |
-      | Seed            | 55    | CADS                                |
+      | Prompt                        | safe, a castle in the clouds                |
+      | Negative Prompt               | lowres                                      |
+      | Width                         | 832                                         |
+      | Height                        | 1216                                        |
+      | Batch size                    | 2                                           |
+      | Steps                         | 14                                          |
+      | CFG                           | 6                                           |
+      | Sampler                       | euler                                       |
+      | Scheduler                     | karras                                      |
+      | Model                         | models/anima/anima_aestheticV11.safetensors |
+      | Seed in Generation Parameters | 31337                                       |
+      | Noise scale                   | 0.2                                         |
+      | Seed in CADS                  | 55                                          |
     And "Random" is not checked
     And "Enable CADS" is checked
     And "Automatic" is not checked
@@ -204,6 +204,6 @@ Feature: Loading settings from a generated PNG
     And I drop the selected gallery image on the Main section
     Then the status says "Loaded settings from"
     And the form shows
-      | Prompt | safe, a small green pear |
-      | Seed   | 5150 | Generation Parameters |
+      | Prompt                        | safe, a small green pear |
+      | Seed in Generation Parameters | 5150                     |
     And "Random" is not checked

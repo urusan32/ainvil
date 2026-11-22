@@ -1,21 +1,19 @@
 """Output Gallery, full-screen viewer, server History and Image Stash steps."""
 import io
 import json
-import re
 import zipfile
 
-from ainvil_bdd.registry import given, then, when
-from steps.common import TEST_PREFIX, download_bytes, downloaded, rows
-from steps.generate import GEN_TIMEOUT, wait_idle
-from steps.images import image_spec
+from support.helpers import download_bytes, downloaded, image_specs, rows, wait_idle
+from support.steps import given, then, when
 
 
 # ---------- a gallery with real generated images ----------
 @given('the Output Gallery holds {int} images generated with seeds from {int}')
 def gallery_with_images(ctx, n, seed):
-    """Generates once per run (small and fast), then reuses the server images like History › Add to Gallery does."""
+    """Generates (small and fast), then loads the server's images like History › Add to Gallery does. A live server
+    keeps them, so they are generated once per run there."""
     key = ('gallery', n, seed)
-    cached = ctx.run.get(key)
+    cached = ctx.run.get(key) if ctx.comfy.live else None
     if cached is None:
         ctx.app.js('''
           for (const [k, v] of Object.entries(args[0])) __t.set(k, v, k === "Seed" ? "Generation Parameters" : undefined);
@@ -243,11 +241,7 @@ def stash_count(ctx, n):
 
 @given('the Image Stash holds the images')
 def stash_seed(ctx):
-    # | name | size |
-    specs = []
-    for name, size in rows(ctx):
-        w, h = (int(v) for v in re.split(r'\s*[x×]\s*', size))
-        specs.append(image_spec(name, (w, h)))
+    specs = image_specs(ctx)   # | name | size |
     # Stashed one after another, like dropping them on the stash: the last one ends up on top.
     ctx.app.js('for (const f of await __t.files(args[0])) await (0, window.eval)("stashFile")(f);', specs)
 
@@ -296,20 +290,14 @@ def stash_thumb(ctx, name):
 
 @when('I drop these images on the Image Stash')
 def drop_on_stash(ctx):
-    specs = []
-    for name, size in rows(ctx):
-        w, h = (int(v) for v in re.split(r'\s*[x×]\s*', size))
-        specs.append(image_spec(name, (w, h)))
+    specs = image_specs(ctx)
     ctx.app.js('__t.drop(document.querySelector("#stashDrop"), await __t.files(args[0]));', specs)
     ctx.app.js('await new Promise((r) => setTimeout(r, 300));')
 
 
 @when('I click the Image Stash drop box and choose these images')
 def choose_for_stash(ctx):
-    specs = []
-    for name, size in rows(ctx):
-        w, h = (int(v) for v in re.split(r'\s*[x×]\s*', size))
-        specs.append(image_spec(name, (w, h)))
+    specs = image_specs(ctx)
     ctx.app.js('__t.nextFiles.push(await __t.files(args[0])); document.querySelector("#stashDrop").click();', specs)
     ctx.app.js('await new Promise((r) => setTimeout(r, 300));')
 

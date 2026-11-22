@@ -99,10 +99,10 @@ Feature: The Generate form
       | 500   | 128  |
 
   Scenario: The model search shows only models with every typed word
-    When I type "anima other armada" into the model search
-    Then the model list is
-      | models/anima/anima_baseV10.safetensors |
-      | models/anima/other_peoples_data/armada-AB10-full-01.safetensors |
+    When I type "anima aesthetic" into the model search
+    Then "Model" lists "models/anima/anima_aestheticV11.safetensors"
+    When I type "aesthetic base" into the model search
+    Then "Model" does not list "anima_aestheticV11"
     When I type "no such model" into the model search
     Then "Model" lists "(no matches)"
     When I type "" into the model search
@@ -141,15 +141,15 @@ Feature: The Generate form
     And I set "Seed" in Generation Parameters to "4242"
     And I reload the page
     Then the form shows
-      | Prompt          | safe, a lighthouse at dusk |
-      | Negative Prompt | blurry                     |
-      | Steps           | 12                         |
-      | CFG             | 5.5                        |
-      | Sampler         | euler                      |
-      | Batch count     | 3                          |
-      | Width           | 1216                       |
-      | Height          | 832                        |
-      | Seed            | 4242 | Generation Parameters |
+      | Prompt                        | safe, a lighthouse at dusk |
+      | Negative Prompt               | blurry                     |
+      | Steps                         | 12                         |
+      | CFG                           | 5.5                        |
+      | Sampler                       | euler                      |
+      | Batch count                   | 3                          |
+      | Width                         | 1216                       |
+      | Height                        | 832                        |
+      | Seed in Generation Parameters | 4242                       |
     And "Random" is not checked
 
   Scenario: Clear resets the page to its defaults

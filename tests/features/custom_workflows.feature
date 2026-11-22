@@ -97,13 +97,10 @@ Feature: Configuring custom workflows for the Extras tab
   Scenario: A combo filter narrows the server's options
     When I expand "Upscale with model"
     And I set parameter 2 of "Upscale with model" to
-      | Filter (regex, case-insensitive) | OmniSR |
+      | Filter (regex, case-insensitive) | Remacri |
     And I open the "Extras" tab
-    Then "Upscale model" lists only
-      | 4x_foolhardy_Remacri.pth    |
-      | OmniSR_X2_DIV2K.safetensors |
-      | OmniSR_X3_DIV2K.safetensors |
-      | OmniSR_X4_DIV2K.safetensors |
+    Then "Upscale model" lists "4x_foolhardy_Remacri.pth"
+    And "Upscale model" does not list "OmniSR_X2_DIV2K"
 
   Scenario: Renaming a custom workflow keeps its Extras values
     Given the "Extras" tab is open

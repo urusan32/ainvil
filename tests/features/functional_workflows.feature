@@ -186,14 +186,13 @@ Feature: Configuring functional workflows
       | v0.json  | {"version": 0, "workflow": {}}                            | v0.json: unsupported version 0                                |
 
   Scenario: The model filter narrows the model list
-    When I set "Model filter (regex, case-insensitive)" in "Anima" to "anima_(base|aesthetic)"
+    When I set "Model filter (regex, case-insensitive)" in "Anima" to "anima_base"
     And I open the "Generate" tab
-    Then the model list is
-      | models/anima/anima_aestheticV11.safetensors |
-      | models/anima/anima_baseV10.safetensors      |
+    Then "Model" lists "models/anima/anima_baseV10.safetensors"
+    And "Model" does not list "anima_aestheticV11"
 
   Scenario: The LoRA filter narrows the LoRA lists
-    When I set "LoRA filter (regex, case-insensitive)" in "Anima" to "galena"
+    When I set "LoRA filter (regex, case-insensitive)" in "Anima" to "galena-AB10-01"
     And I open the "Generate" tab
     And I add a LoRA
     Then the LoRA list is

@@ -4,16 +4,9 @@ Pixel coordinates in the steps are image pixels. Test images are made in the pag
 colored rectangles, so pixel checks have known values.
 """
 import json
-import re
 
-from ainvil_bdd.registry import given, then, when
-from steps.common import rows
-
-
-def image_spec(name, size, **extra):
-    w, h = size
-    typ = 'image/jpeg' if name.lower().endswith(('.jpg', '.jpeg')) else 'image/webp' if name.lower().endswith('.webp') else 'image/png'
-    return {'w': w, 'h': h, 'name': name, 'gradient': True, 'type': typ, **extra}
+from support.helpers import downloaded, image_spec, node, rows
+from support.steps import given, then, when
 
 
 def wait_input(ctx, name=None):
@@ -86,9 +79,8 @@ def input_size(ctx, size):
 
 @then('the input image is named like {string}')
 def input_named(ctx, pattern):
-    name = ctx.app.ev('(0, window.eval)("input.name")')
-    if not re.fullmatch(pattern, name):
-        raise AssertionError(f'Input image is named {name!r}')
+    ctx.app.wait('new RegExp("^(?:" + args[0] + ")$").test((0, window.eval)("input.name"))', 10,
+                 lambda: f'Input image is named {ctx.app.ev("(0, window.eval)(`input.name`)")!r}', pattern)
 
 
 @then('there is no input image')
@@ -182,7 +174,6 @@ def no_mask(ctx):
 
 @then('the downloaded mask is white in {int}, {int} of size {size} and black elsewhere')
 def downloaded_mask(ctx, x, y, size):
-    from steps.common import downloaded
     d = downloaded(ctx, '*-mask.png')
     r = ctx.app.js('''
       const f = __t.fromB64(args[0], 'm.png', 'image/png');
@@ -291,13 +282,11 @@ def me_color(ctx, color):
 
 @when('I remember the uploaded image name')
 def remember_ref(ctx):
-    from steps.generate import node
     ctx.vars['image_ref'] = node(ctx, 51)['inputs']['image']
 
 
 @then('the workflow uses the same uploaded image')
 def same_ref(ctx):
-    from steps.generate import node
     got = node(ctx, 51)['inputs']['image']
     if got != ctx.vars['image_ref']:
         raise AssertionError(f'Uploaded image {got} differs from {ctx.vars["image_ref"]}')
@@ -531,7 +520,7 @@ def drop_on_main(ctx, spec):
 @when('I drop a PNG made with that workflow on the Main section')
 def drop_wf_png(ctx):
     import base64
-    from ainvil_bdd.comfy import png_with_text, tiny_png
+    from support.comfy import png_with_text, tiny_png
     png = png_with_text(tiny_png(), {'prompt': json.dumps(ctx.vars['wf'])})
     drop_on_main(ctx, {'b64': base64.b64encode(png).decode(), 'name': 'ComfyUI_00001_.png', 'type': 'image/png'})
 
@@ -544,7 +533,7 @@ def edit_wf(ctx, nid, inp, value):
 @when('I drop a PNG without metadata on the Main section')
 def drop_plain_png(ctx):
     import base64
-    from ainvil_bdd.comfy import tiny_png
+    from support.comfy import tiny_png
     drop_on_main(ctx, {'b64': base64.b64encode(tiny_png()).decode(), 'name': 'plain.png', 'type': 'image/png'})
 
 
@@ -556,7 +545,7 @@ def drop_jpeg(ctx):
 @when('I drop a PNG with a prompt of another workflow on the Main section')
 def drop_other_png(ctx):
     import base64
-    from ainvil_bdd.comfy import png_with_text, tiny_png
+    from support.comfy import png_with_text, tiny_png
     other = {'1': {'class_type': 'EmptyImage', 'inputs': {'width': 64, 'height': 64, 'batch_size': 1, 'color': 0}},
              '2': {'class_type': 'PreviewImage', 'inputs': {'images': ['1', 0]}}}
     png = png_with_text(tiny_png(), {'prompt': json.dumps(other)})

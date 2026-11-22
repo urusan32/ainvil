@@ -2,13 +2,13 @@
 import json
 import os
 
-from ainvil_bdd.comfy import png_with_text, tiny_png
-from ainvil_bdd.registry import given, then, when
-from steps.common import download_bytes, lit, rows
+from support.comfy import png_with_text, tiny_png
+from support.helpers import download_bytes, lit, rows
+from support.settings import TESTS
+from support.steps import given, then, when
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-WORKFLOWS = os.path.join(ROOT, 'workflows')
-FIXTURES = os.path.join(ROOT, 'tests', 'fixtures')
+WORKFLOWS = os.path.join(os.path.dirname(TESTS), 'workflows')
+FIXTURES = os.path.join(TESTS, 'fixtures')
 
 
 # ---------- connection ----------
@@ -45,7 +45,7 @@ def conn_error(ctx, text):
 @then('the header shows the server version and host')
 def header_conn(ctx):
     host = ctx.app.server_url.split('//')[1].rstrip('/')
-    version = ctx.comfy.get('system_stats')['system']['comfyui_version']
+    version = ctx.comfy.version()
     ctx.app.wait('document.querySelector("#connStatus").textContent === args[0]', 15,
                  lambda: f'Header status is "{ctx.app.ev("document.querySelector(`#connStatus`).textContent")}"', f'ComfyUI {version} · {host}')
 
@@ -76,7 +76,7 @@ def config_set(ctx, path, value):
 
 @given('the stored configuration is')
 def stored_config(ctx):
-    ctx.app.js('localStorage.setItem("ainvil.config", args[0]);', ctx.step.doc)
+    ctx.app.js('localStorage.setItem("ainvil.config", args[0]);', ctx.text)
     ctx.app.reload()
 
 
@@ -111,6 +111,8 @@ def download_has(ctx, pattern):
         except (KeyError, IndexError, TypeError):
             raise AssertionError(f'{pattern} has no {path}')
         want = lit(value)
+        if want == '<test server>':
+            want = ctx.app.server_url
         if want == '<object>':
             ok = isinstance(got, dict)
         elif want == '<absent>':
@@ -144,7 +146,7 @@ def choose_download(ctx, pattern):
 
 @when('I drop a file {string} on the import box containing')
 def drop_import_doc(ctx, name):
-    stage_file(ctx, name, ctx.step.doc)
+    stage_file(ctx, name, ctx.text.replace('<test server>', ctx.app.server_url))
 
 
 @when('I drop the workflow file {string} on the import box')
@@ -255,7 +257,7 @@ def load_plain_png(ctx, scope):
 
 @when('I load a file {string} into {string} containing')
 def load_wf_doc(ctx, name, scope):
-    _load_wf(ctx, {'text': ctx.step.doc, 'name': name, 'type': 'application/json'}, scope)
+    _load_wf(ctx, {'text': ctx.text, 'name': name, 'type': 'application/json'}, scope)
 
 
 @then('{string} shows the error {string}')
@@ -375,7 +377,7 @@ def import_cw_download(ctx, pattern):
 
 @when('I import a {word} workflow file {string} containing')
 def import_item_doc(ctx, kind, name):
-    ctx.app.js('__t.nextFiles.push(await __t.files([args[0]]));', {'text': ctx.step.doc, 'name': name, 'type': 'application/json'})
+    ctx.app.js('__t.nextFiles.push(await __t.files([args[0]]));', {'text': ctx.text, 'name': name, 'type': 'application/json'})
     ctx.app.click('Import functional workflow…' if kind == 'functional' else 'Import custom workflow…')
 
 

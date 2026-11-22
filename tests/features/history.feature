@@ -27,6 +27,7 @@ Feature: Server history
     And the History entries are newest first
 
   Scenario: The History's Show selector and Refresh
+    Given the Output Gallery holds 3 images generated with seeds from 3000
     When I open the History
     And I select "25" as "Show"
     Then the History shows at most 25 entries
@@ -93,8 +94,8 @@ Feature: Server history
     Then the History is closed
     And the status says "Loaded settings from history #"
     And the form shows
-      | Prompt | safe, a small red apple on a plain table |
-      | Width  | 256                                      |
-      | Steps  | 4                                        |
-      | Seed   | 3002 | Generation Parameters             |
+      | Prompt                        | safe, a small red apple on a plain table |
+      | Width                         | 256                                      |
+      | Steps                         | 4                                        |
+      | Seed in Generation Parameters | 3002                                     |
     And "Random" is not checked

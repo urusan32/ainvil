@@ -1,73 +1,24 @@
 """Shared steps: opening Ainvil, generic clicking/typing/checking, toasts, downloads."""
-import base64
-import fnmatch
-import json
-import os
-import re
 import time
 
-from ainvil_bdd.registry import given, hook, then, when
-
-TEST_PREFIX = 'ainvil-test/e2e'
-
-
-def lit(s):
-    """A table/step value: JSON when it parses (numbers, true, "quoted", [..]), otherwise the text itself."""
-    s = s.strip()
-    try:
-        return json.loads(s)
-    except ValueError:
-        return s
-
-
-def scope_of(where):
-    if not where:
-        return None
-    s = re.sub(r'^(?:in|on) ', '', where.strip())
-    return s[1:-1] if len(s) > 1 and s[0] == s[-1] == '"' else s
-
-
-def rows(ctx, header=True):
-    t = ctx.step.table or []
-    return t[1:] if header else t
-
-
-# ---------- hooks ----------
-@hook('after_scenario')
-def after(ctx, status, failure):
-    app = ctx.runner._app
-    if app is None:
-        return
-    if status != 'passed':
-        name = re.sub(r'[^\w-]+', '_', f'{os.path.basename(ctx.scenario.feature.path)}-{ctx.scenario.line}')
-        path = os.path.join(ctx.options.out_dir, name + '.png')
-        try:
-            app.screenshot(path)
-            ctx.screenshot_path = path
-        except Exception:
-            pass
-        return
-    if '@js-errors' in ctx.scenario.tags:
-        return
-    errs = app.errors()
-    if errs:
-        raise AssertionError('The page had uncaught errors:\n  ' + '\n  '.join(errs))
+from support.helpers import TEST_PREFIX, downloaded, rows, scope_of
+from support.steps import given, then, when
 
 
 # ---------- opening the app ----------
 @given('Ainvil is open and connected to the test server')
 def open_connected(ctx):
-    ctx.app.reset()
+    ctx.app.open()
 
 
 @given('Ainvil is opened for the first time')
 def open_first_time(ctx):
-    ctx.app.reset(server=False)
+    ctx.app.open(server=False)
 
 
 @given('Ainvil is open with the test server configured but no connection yet')
 def open_not_connected(ctx):
-    ctx.app.reset()
+    ctx.app.open()
 
 
 @given('test outputs go to the "ainvil-test" folder')
@@ -114,7 +65,7 @@ def open_tab(ctx, name):
 
 @then('the {string} tab is shown')
 def tab_shown(ctx, name):
-    ctx.app.wait(f'''[...document.querySelectorAll('.tab')].find((x) => x.textContent.trim() === args[0])?.classList.contains('active')''',
+    ctx.app.wait('''[...document.querySelectorAll('.tab')].find((x) => x.textContent.trim() === args[0])?.classList.contains('active')''',
                  5, f'The {name} tab is not shown', name)
 
 
@@ -171,13 +122,20 @@ def select(ctx, value, label):
     ctx.app.set(label, value)
 
 
+def field_in(label):
+    """"Seed in CADS" -> ("Seed", "CADS")."""
+    name, _, scope = label.rpartition(' in ')
+    return name, scope
+
+
 @when('I fill in')
 @given('the form is filled in with')
 @given('I fill in')
 def fill_in(ctx):
-    # | label | value | (optional) section |
-    for r in rows(ctx, header=False):
-        ctx.app.set(r[0], r[1], r[2] if len(r) > 2 and r[2] else None)
+    # | label | value |   ("Seed in CADS": the Seed field of the CADS section)
+    for label, value in rows(ctx, header=False):
+        name, scope = field_in(label) if ' in ' in label else (label, None)
+        ctx.app.set(name, value, scope)
 
 
 KEYS = {'esc': 'Escape', 'escape': 'Escape', 'enter': 'Enter', 'space': ' ', 'left': 'ArrowLeft', 'right': 'ArrowRight'}
@@ -243,11 +201,13 @@ def field_in_shows(ctx, label, where, value):
 
 @then('the form shows')
 def form_shows(ctx):
-    for r in rows(ctx, header=False):
-        if len(r) > 2 and r[2]:
-            field_in_shows(ctx, r[0], 'in ' + r[2], r[1])
+    # | label | value |   ("Seed in CADS": the Seed field of the CADS section)
+    for label, value in rows(ctx, header=False):
+        if ' in ' in label:
+            name, scope = field_in(label)
+            field_in_shows(ctx, name, 'in ' + scope, value)
         else:
-            field_shows(ctx, r[0], r[1])
+            field_shows(ctx, label, value)
 
 
 @then('{string} is checked')
@@ -311,14 +271,6 @@ def select_not_lists(ctx, label, option):
         raise AssertionError(f'"{label}" lists "{option}": {opts}')
 
 
-@then('{string} lists only')
-def select_lists_only(ctx, label):
-    want = [r[0] for r in rows(ctx, header=False)]
-    opts = ctx.app.js('return __t.options(__t.field(args[0]));', label)
-    short = [o.split('/')[-1] for o in opts]
-    if short != want and opts != want:
-        raise AssertionError(f'"{label}" lists {opts}, expected {want}')
-
 
 # ---------- toasts ----------
 def wait_toast(ctx, text, kind=None, timeout=15):
@@ -361,17 +313,6 @@ def was_asked(ctx, text):
 
 
 # ---------- downloads ----------
-def downloaded(ctx, pattern):
-    for d in reversed(ctx.app.downloads()):
-        if fnmatch.fnmatch(d['name'], pattern):
-            return d
-    raise AssertionError(f'No download named like "{pattern}". Downloads: {[d["name"] for d in ctx.app.downloads()]}')
-
-
-def download_bytes(ctx, pattern):
-    return base64.b64decode(downloaded(ctx, pattern)['b64'])
-
-
 @then('a file named like {string} is downloaded')
 @then('a file named {string} is downloaded')
 def file_downloaded(ctx, pattern):

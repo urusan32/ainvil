@@ -1,11 +1,8 @@
 """Extras tab steps: custom workflow parameters, image lists, runs and the Extras output."""
 import json
-import re
 
-from ainvil_bdd.registry import given, then, when
-from steps.common import download_bytes, rows
-from steps.generate import GEN_TIMEOUT
-from steps.images import image_spec
+from support.helpers import GEN_TIMEOUT, TEST_PREFIX, download_bytes, image_spec, image_specs, rows
+from support.steps import given, then, when
 
 
 def param_box(name):
@@ -16,27 +13,18 @@ def param_box(name):
     }})()'''
 
 
-def specs(ctx):
-    # | name | size |
-    out = []
-    for name, size in rows(ctx):
-        w, h = (int(v) for v in re.split(r'\s*[x×]\s*', size))
-        out.append(image_spec(name, (w, h)))
-    return out
-
-
 @when('I add these images to {string} in Extras')
 @given('these images are added to {string} in Extras')
 def add_images(ctx, param):
-    ctx.app.js(f'__t.drop({param_box(param)}.querySelector(".dropbox"), await __t.files(args[0]));', specs(ctx))
-    ctx.app.wait(f'{param_box(param)}.querySelectorAll(".imglist img").length >= args[0]', 10, 'The images were not added', len(specs(ctx)))
+    ctx.app.js(f'__t.drop({param_box(param)}.querySelector(".dropbox"), await __t.files(args[0]));', image_specs(ctx))
+    ctx.app.wait(f'{param_box(param)}.querySelectorAll(".imglist img").length >= args[0]', 10, 'The images were not added', len(image_specs(ctx)))
 
 
 @when('I choose these images for {string} with "choose files"')
 def choose_images(ctx, param):
-    ctx.app.js('__t.nextFiles.push(await __t.files(args[0]));', specs(ctx))
+    ctx.app.js('__t.nextFiles.push(await __t.files(args[0]));', image_specs(ctx))
     ctx.app.js(f'[...{param_box(param)}.querySelectorAll("button")].find((b) => b.textContent === "choose files").click();')
-    ctx.app.wait(f'{param_box(param)}.querySelectorAll(".imglist img").length >= args[0]', 10, 'The images were not added', len(specs(ctx)))
+    ctx.app.wait(f'{param_box(param)}.querySelectorAll(".imglist img").length >= args[0]', 10, 'The images were not added', len(image_specs(ctx)))
 
 
 @when('I paste an image {string} of {size} pixels in Extras')
@@ -162,7 +150,6 @@ def ex_info(ctx, text):
 
 @then('every Extras output image was saved in the test folder')
 def ex_saved(ctx):
-    from steps.common import TEST_PREFIX
     items = ctx.app.ev('(0, window.eval)("exOut.items").map((x) => [x.type, x.subfolder, x.filename])')
     for typ, sub, fn in items:
         if typ != 'output' or not sub.startswith(TEST_PREFIX):

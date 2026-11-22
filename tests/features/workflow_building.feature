@@ -115,14 +115,14 @@ Feature: The ComfyUI workflow Ainvil builds
     And I add a LoRA
     And I add a LoRA
     And I add a LoRA
-    And I set LoRA 1 to "models/anima/bdl-AB10-01.safetensors" with weight "0.8"
-    And I set LoRA 2 to "models/anima/oatd-AB10-01.safetensors" with weight "0.3"
-    And I set LoRA 3 to "models/anima/galena-AB10-01.safetensors" with weight "0.5"
+    And I set LoRA 1 to "models/anima/mine/bdl-AB10-01.safetensors" with weight "0.8"
+    And I set LoRA 2 to "models/anima/mine/galena-AB10-01.safetensors" with weight "0.3"
+    And I set LoRA 3 to "models/anima/mine/galena-AB10-01.safetensors" with weight "0.5"
     And I switch LoRA 2 off
     Then the LoRA list is
       | on/off | name                       | weight |
       | On     | bdl-AB10-01.safetensors    | 0.8    |
-      | Off    | oatd-AB10-01.safetensors   | 0.3    |
+      | Off    | galena-AB10-01.safetensors | 0.3    |
       | On     | galena-AB10-01.safetensors | 0.5    |
     When I download the workflow
     Then the workflow has no node 49
@@ -136,7 +136,7 @@ Feature: The ComfyUI workflow Ainvil builds
     And the sampler's model comes from "UNETLoader"
 
   Scenario: The LoRA list can be searched, toggled and trimmed
-    When I type "gal" into the LoRA search
+    When I type "galena-AB10-01" into the LoRA search
     And I add a LoRA
     Then the LoRA list is
       | on/off | name                       | weight |
