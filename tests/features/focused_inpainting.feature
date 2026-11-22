@@ -74,6 +74,7 @@ Feature: Focused inpainting
     Then the mask editor's active tool is "Window"
     When I scroll the mouse wheel up over the mask editor
     Then the mask editor shows "Context window 95×95 → 512×512"
+    And the mask editor fits the image
     When I press w
     Then the mask editor's active tool is "Paint"
 

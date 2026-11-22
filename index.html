@@ -192,10 +192,10 @@ input[type=search] { background: var(--input); border: 1px solid var(--line); bo
 .mask-wrap canvas { opacity: .55; touch-action: none; cursor: none; }
 #ieWrap { background: repeating-conic-gradient(#999 0 25%, #ccc 0 50%) 0 0 / 16px 16px; }
 #ieWrap canvas { opacity: 1; }
-#ieWrap { flex: none; }
-#ieWrap.px canvas { image-rendering: pixelated; }
-#ieStage.pan, #ieStage.pan canvas { cursor: grab; }
-#ieStage.panning, #ieStage.panning canvas { cursor: grabbing; }
+#ieWrap, #meWrap { flex: none; }
+#ieWrap.px canvas, #meWrap.px img, #meWrap.px canvas { image-rendering: pixelated; }
+.mask-stage.pan, .mask-stage.pan canvas { cursor: grab; }
+.mask-stage.panning, .mask-stage.panning canvas { cursor: grabbing; }
 .swatches { display: inline-flex; gap: 4px; }
 .swatches button { width: 22px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
 /* Focused inpainting's context window: the outside is dimmed; the corner handles show with the Window tool. */
@@ -682,7 +682,7 @@ table.map td:first-child .hint { display: block; }
 <!-- Mask editor -->
 <div id="maskEditor" class="overlay" hidden>
   <div class="mask-toolbar">
-    <div class="seg"><button id="mePaint" class="on">Paint</button><button id="meErase">Erase</button><button id="meWindow" title="Context window (W): drag inside to move, drag a corner to resize, drag outside to draw a new one; the mouse wheel resizes">Window</button></div>
+    <div class="seg"><button id="mePaint" class="on">Paint</button><button id="meErase">Erase</button><button id="meWindow" title="Context window (W): drag inside to move, drag a corner to resize, drag outside to draw a new one; the mouse wheel resizes">Window</button><button id="mePan" title="Pan (H; or hold Space, or drag with the middle button): drag to move the zoomed image">Pan</button></div>
     <button id="meCrop" title="Crop the image to the context window and use it as the input image (also adds it to the Image Stash)" hidden>Crop</button>
     <label>Brush <input type="range" id="meSize" min="2" max="300" value="40"></label>
     <label title="Mask display color (doesn't change the mask)">Color <input type="color" id="meColor"></label>
@@ -690,6 +690,8 @@ table.map td:first-child .hint { display: block; }
     <button id="meInvert">Invert</button>
     <button id="meFill">Fill</button>
     <button id="meClear">Clear</button>
+    <button id="meZoomReset" title="Zoom with the mouse wheel or +/−; this fits the image again (0)">Reset Zoom</button>
+    <span id="meZoomInfo" class="hint"></span>
     <span id="meCtxInfo" class="hint"></span>
     <span class="spacer"></span>
     <button id="meCancel">Cancel</button>
@@ -3433,13 +3435,14 @@ function stashToGallery(it) {
 /* ---------- mask editor ---------- */
 // tool: paint, erase or window (moves/resizes the Manual Select context window, kept in `box` until Done).
 // bounds: the painted area of `work`, updated after each change, for the By Size window preview.
-const me = { work: null, ctx: null, tool: 'paint', undo: [], drawing: false, last: null, bounds: null, box: null, drag: null };
+// View: zoom, panX, panY, pan and space are the shared editor view (see fitView); tool 'pan' only pans.
+const me = { work: null, ctx: null, tool: 'paint', undo: [], drawing: false, last: null, bounds: null, box: null, drag: null, zoom: 1, panX: 0, panY: 0, pan: null, space: false };
 function openMaskEditor() {
   if (!input.img) return;
   const c = h('canvas', { width: input.w, height: input.h });
   const ctx = c.getContext('2d');
   if (input.mask) ctx.drawImage(input.mask, 0, 0);
-  me.work = c; me.ctx = ctx; me.undo = []; me.drawing = false; me.drag = null;
+  Object.assign(me, { work: c, ctx, undo: [], drawing: false, drag: null, ...VIEW_RESET });
   me.bounds = input.maskBounds;
   me.box = gen.ctxMode === 'manual' ? windowFor(input.maskBounds, input.ctxBox) : null;
   $('#meImg').src = input.url;
@@ -3452,7 +3455,7 @@ function openMaskEditor() {
   c.addEventListener('pointerleave', () => { $('#meRing').hidden = true; });
   c.addEventListener('wheel', meWheel, { passive: false });
   $('#meWindow').hidden = !meManual();
-  if (me.tool === 'window' && !meManual()) meSetTool('paint');
+  meSetTool(me.tool === 'window' && !meManual() ? 'paint' : me.tool);
   $('#maskEditor').hidden = false;
   fitMaskEditor();
   meRenderBox();
@@ -3501,7 +3504,7 @@ function meBoxDrag(p) {
   meRenderBox();
 }
 function meWheel(e) {
-  if (me.tool !== 'window' || !me.box) return;
+  if (me.tool !== 'window' || !me.box || me.space) return;
   e.preventDefault();
   const b = me.box, k = e.deltaY < 0 ? 1 / 1.1 : 1.1;
   me.box = conformBox({ x: b.x + b.w / 2 - (b.w * k) / 2, y: b.y + b.h / 2 - (b.h * k) / 2, w: b.w * k, h: b.h * k });
@@ -3534,9 +3537,7 @@ function cropCanvas(src, b) {
   c.getContext('2d').drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
   return c;
 }
-function fitMaskEditor() {
-  if (!$('#maskEditor').hidden) fitStage($('#meStage'), $('#meWrap'));
-}
+function fitMaskEditor() { fitView(views.me); }
 function mePos(e) { return canvasPos(me.work, e); }
 function meStroke(a, b) {
   const ctx = me.ctx;
@@ -3567,6 +3568,7 @@ function mePointerDown(e) {
 }
 function mePointerMove(e) {
   const ring = $('#meRing');
+  if (viewPanning(views.me)) { ring.hidden = true; return; }
   if (me.tool === 'window') {
     ring.hidden = true;
     const p = mePos(e);
@@ -3588,7 +3590,8 @@ function mePointerUp() {
 }
 function meSetTool(tool) {
   me.tool = tool;
-  for (const [id, t] of [['#mePaint', 'paint'], ['#meErase', 'erase'], ['#meWindow', 'window']]) $(id).classList.toggle('on', tool === t);
+  for (const [id, t] of [['#mePaint', 'paint'], ['#meErase', 'erase'], ['#meWindow', 'window'], ['#mePan', 'pan']]) $(id).classList.toggle('on', tool === t);
+  $('#meStage').classList.toggle('pan', viewPanning(views.me));
   if (me.work) me.work.style.cursor = '';
   meRenderBox();
 }
@@ -3639,24 +3642,23 @@ function closeMaskEditor(apply) {
   }
   $('#maskEditor').hidden = true;
   $('#meRing').hidden = true;
-  me.work = null; me.ctx = null; me.undo = []; me.box = null; me.drag = null;
+  $('#meStage').classList.remove('pan', 'panning');
+  Object.assign(me, { work: null, ctx: null, undo: [], box: null, drag: null, pan: null, space: false });
 }
 
 /* ---------- image editor ---------- */
 // Edits a copy of the input image (`work`); Done makes it the input image and stashes it, Cancel drops it.
 // tool: paint, erase (paints the original back), fill (flood fill) or select (rectangular selection `sel`,
 // whole pixels once a drag ends), pick (eyedropper) or pan. Paint, erase and fill stay inside the selection.
-// View: `zoom` multiplies the fitted size and `panX`/`panY` move the image from the center (screen pixels);
-// `pan` is an active pan drag and `space` is Space held down (pans with any tool).
+// View: zoom, panX, panY, pan and space are the shared editor view (see fitView).
 const ie = { work: null, ctx: null, tool: 'paint', undo: [], drawing: false, last: null, sel: null, drag: null, zoom: 1, panX: 0, panY: 0, pan: null, space: false };
 const IE_UNDO_BYTES = 256e6;  // full-image snapshots add up fast at large sizes
-const IE_MAX_SCALE = 32;  // screen pixels per image pixel at the deepest zoom
 function openImageEditor() {
   if (!input.img) return;
   const c = h('canvas', { width: input.w, height: input.h });
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.drawImage(input.img, 0, 0);
-  Object.assign(ie, { work: c, ctx, undo: [], drawing: false, sel: null, drag: null, zoom: 1, panX: 0, panY: 0, pan: null });
+  Object.assign(ie, { work: c, ctx, undo: [], drawing: false, sel: null, drag: null, ...VIEW_RESET });
   $('#ieWrap').querySelector('canvas')?.remove();
   $('#ieWrap').prepend(c);
   c.addEventListener('pointerdown', iePointerDown);
@@ -3669,72 +3671,7 @@ function openImageEditor() {
   ieSetTool(ie.tool);
   ieRenderRecent();
 }
-function fitImageEditor() {
-  if ($('#imageEditor').hidden) return;
-  const stage = $('#ieStage'), wrap = $('#ieWrap');
-  const s = fitStage(stage, wrap, ie.zoom);
-  // Keep at least 40 px of the image on screen; at the fitted size it stays centered.
-  const mx = ie.zoom === 1 ? 0 : (wrap.offsetWidth + stage.clientWidth) / 2 - 40;
-  const my = ie.zoom === 1 ? 0 : (wrap.offsetHeight + stage.clientHeight) / 2 - 40;
-  ie.panX = Math.min(Math.max(-mx, ie.panX), mx);
-  ie.panY = Math.min(Math.max(-my, ie.panY), my);
-  wrap.style.transform = `translate(${ie.panX}px, ${ie.panY}px)`;
-  wrap.classList.toggle('px', s >= 2);
-  $('#ieZoomInfo').textContent = `${Math.round(s * 100)}%`;
-  $('#ieZoomReset').disabled = ie.zoom === 1;
-}
-// Zooms by factor `f` around the client point (cx, cy), the stage center by default.
-function ieZoom(f, cx, cy) {
-  const stage = $('#ieStage'), r = stage.getBoundingClientRect(), w = $('#ieWrap').getBoundingClientRect();
-  const fit = Math.min((stage.clientWidth - 20) / input.w, (stage.clientHeight - 20) / input.h);
-  const z = Math.min(Math.max(1, ie.zoom * f), Math.max(1, IE_MAX_SCALE / fit));
-  if (cx == null) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
-  // Keep the image point under (cx, cy) where it is.
-  const k = z / ie.zoom;
-  ie.panX += (cx - (w.left + w.width / 2)) * (1 - k);
-  ie.panY += (cy - (w.top + w.height / 2)) * (1 - k);
-  ie.zoom = z;
-  fitImageEditor();
-}
-function ieZoomReset() {
-  Object.assign(ie, { zoom: 1, panX: 0, panY: 0 });
-  fitImageEditor();
-}
-function ieWheel(e) {
-  e.preventDefault();
-  const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
-  ieZoom(2 ** (-dy / 300), e.clientX, e.clientY);
-}
-// Pans with the Pan tool, with Space held, or with the middle button. The stage takes the pointer before
-// the canvas does (capture phase), so panning can start outside the image too.
-function iePanning() {
-  return ie.tool === 'pan' || ie.space;
-}
-function ieStagePointerDown(e) {
-  if (!iePanning() && e.button !== 1) return;
-  e.preventDefault();
-  e.stopPropagation();
-  const st = $('#ieStage');
-  try { st.setPointerCapture(e.pointerId); } catch { /* synthetic or already-released pointer */ }
-  ie.pan = { x: e.clientX - ie.panX, y: e.clientY - ie.panY };
-  st.classList.add('panning');
-  $('#ieRing').hidden = true;
-}
-function ieStagePointerMove(e) {
-  if (!ie.pan) return;
-  ie.panX = e.clientX - ie.pan.x;
-  ie.panY = e.clientY - ie.pan.y;
-  fitImageEditor();
-}
-function ieStagePointerUp() {
-  ie.pan = null;
-  $('#ieStage').classList.remove('panning');
-}
-function ieSetSpace(on) {
-  if (ie.space === on) return;
-  ie.space = on;
-  ieSetTool(ie.tool);
-}
+function fitImageEditor() { fitView(views.ie); }
 function ieRenderRecent() {
   $('#ieRecent').replaceChildren(...config.clientPreferences.recentColors.map((c) =>
     h('button', { title: c, style: `background:${c}`, onclick: () => { $('#ieColor').value = c; } })));
@@ -3762,8 +3699,8 @@ function ieSetTool(tool) {
   ie.tool = tool;
   for (const [id, t] of [['#iePaint', 'paint'], ['#ieErase', 'erase'], ['#ieFillTool', 'fill'], ['#ieSelect', 'select'], ['#iePick', 'pick'], ['#iePan', 'pan']]) $(id).classList.toggle('on', tool === t);
   $('#ieTolLabel').hidden = tool !== 'fill';
-  $('#ieStage').classList.toggle('pan', iePanning());
-  if (ie.work) ie.work.style.cursor = !iePanning() && (tool === 'fill' || tool === 'pick') ? 'crosshair' : '';
+  $('#ieStage').classList.toggle('pan', viewPanning(views.ie));
+  if (ie.work) ie.work.style.cursor = !viewPanning(views.ie) && (tool === 'fill' || tool === 'pick') ? 'crosshair' : '';
   ieRenderSel();
 }
 function ieSelectNone() {
@@ -3878,7 +3815,7 @@ function iePointerDown(e) {
 }
 function iePointerMove(e) {
   const ring = $('#ieRing'), p = canvasPos(ie.work, e);
-  if (iePanning()) { ring.hidden = true; return; }
+  if (viewPanning(views.ie)) { ring.hidden = true; return; }
   if (ie.tool === 'pick') {
     ring.hidden = true;
     if (ie.drawing) iePickColor(p);
@@ -3934,6 +3871,106 @@ function closeImageEditor() {
   $('#ieRing').hidden = true;
   $('#ieStage').classList.remove('pan', 'panning');
   Object.assign(ie, { work: null, ctx: null, undo: [], drawing: false, sel: null, drag: null, pan: null, space: false });
+}
+
+/* ---------- editor zoom and pan ---------- */
+// Shared by the mask and image editors. Their state (`me`, `ie`) keeps `zoom` (multiplies the fitted size),
+// `panX`/`panY` (moves the image from the center, screen pixels), `pan` (an active pan drag) and `space`
+// (Space held down: pans with any tool); the Pan tool (`tool` 'pan') pans too.
+const EDITOR_MAX_SCALE = 32;  // screen pixels per image pixel at the deepest zoom
+const views = {
+  me: { st: me, overlay: '#maskEditor', stage: '#meStage', wrap: '#meWrap', info: '#meZoomInfo', reset: '#meZoomReset', ring: '#meRing', retool: () => meSetTool(me.tool) },
+  ie: { st: ie, overlay: '#imageEditor', stage: '#ieStage', wrap: '#ieWrap', info: '#ieZoomInfo', reset: '#ieZoomReset', ring: '#ieRing', retool: () => ieSetTool(ie.tool) },
+};
+const VIEW_RESET = { zoom: 1, panX: 0, panY: 0, pan: null };
+function fitView(v) {
+  if ($(v.overlay).hidden) return;
+  const st = v.st, stage = $(v.stage), wrap = $(v.wrap);
+  const s = fitStage(stage, wrap, st.zoom);
+  // Keep at least 40 px of the image on screen; at the fitted size it stays centered.
+  const mx = st.zoom === 1 ? 0 : (wrap.offsetWidth + stage.clientWidth) / 2 - 40;
+  const my = st.zoom === 1 ? 0 : (wrap.offsetHeight + stage.clientHeight) / 2 - 40;
+  st.panX = Math.min(Math.max(-mx, st.panX), mx);
+  st.panY = Math.min(Math.max(-my, st.panY), my);
+  wrap.style.transform = `translate(${st.panX}px, ${st.panY}px)`;
+  wrap.classList.toggle('px', s >= 2);
+  $(v.info).textContent = `${Math.round(s * 100)}%`;
+  $(v.reset).disabled = st.zoom === 1;
+}
+// Zooms by factor `f` around the client point (cx, cy), the stage center by default.
+function zoomView(v, f, cx, cy) {
+  const st = v.st, stage = $(v.stage), r = stage.getBoundingClientRect(), w = $(v.wrap).getBoundingClientRect();
+  const fit = Math.min((stage.clientWidth - 20) / input.w, (stage.clientHeight - 20) / input.h);
+  const z = Math.min(Math.max(1, st.zoom * f), Math.max(1, EDITOR_MAX_SCALE / fit));
+  if (cx == null) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+  // Keep the image point under (cx, cy) where it is.
+  const k = z / st.zoom;
+  st.panX += (cx - (w.left + w.width / 2)) * (1 - k);
+  st.panY += (cy - (w.top + w.height / 2)) * (1 - k);
+  st.zoom = z;
+  fitView(v);
+}
+function resetView(v) {
+  Object.assign(v.st, VIEW_RESET);
+  fitView(v);
+}
+// A canvas handler that uses the wheel itself (the mask editor's Window tool) prevents the default.
+function viewWheel(v, e) {
+  if (e.defaultPrevented) return;
+  e.preventDefault();
+  const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+  zoomView(v, 2 ** (-dy / 300), e.clientX, e.clientY);
+}
+function viewPanning(v) {
+  return v.st.tool === 'pan' || v.st.space;
+}
+// Pans with the Pan tool, with Space held, or with the middle button. The stage takes the pointer before
+// the canvas does (capture phase), so panning can start outside the image too.
+function viewPointerDown(v, e) {
+  if (!viewPanning(v) && e.button !== 1) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const stage = $(v.stage);
+  try { stage.setPointerCapture(e.pointerId); } catch { /* synthetic or already-released pointer */ }
+  v.st.pan = { x: e.clientX - v.st.panX, y: e.clientY - v.st.panY };
+  stage.classList.add('panning');
+  $(v.ring).hidden = true;
+}
+function viewPointerMove(v, e) {
+  const st = v.st;
+  if (!st.pan) return;
+  st.panX = e.clientX - st.pan.x;
+  st.panY = e.clientY - st.pan.y;
+  fitView(v);
+}
+function viewPointerUp(v) {
+  v.st.pan = null;
+  $(v.stage).classList.remove('panning');
+}
+function setViewSpace(v, on) {
+  if (v.st.space === on) return;
+  v.st.space = on;
+  v.retool();
+}
+function bindView(v) {
+  const stage = $(v.stage);
+  $(v.reset).addEventListener('click', () => resetView(v));
+  stage.addEventListener('wheel', (e) => viewWheel(v, e), { passive: false });
+  stage.addEventListener('pointerdown', (e) => viewPointerDown(v, e), true);
+  stage.addEventListener('pointermove', (e) => viewPointerMove(v, e));
+  stage.addEventListener('pointerup', () => viewPointerUp(v));
+  stage.addEventListener('pointercancel', () => viewPointerUp(v));
+  // Stops the middle button's autoscroll.
+  stage.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+}
+// Keys shared by both editors; returns true if it handled the key.
+function viewKey(v, e) {
+  if (e.key === ' ') { e.preventDefault(); document.activeElement?.blur(); setViewSpace(v, true); }
+  else if (e.key === '+' || e.key === '=') zoomView(v, 1.5);
+  else if (e.key === '-') zoomView(v, 1 / 1.5);
+  else if (e.key === '0') resetView(v);
+  else return false;
+  return true;
 }
 
 /* ======================================================================
@@ -4947,6 +4984,7 @@ function bindGenerate() {
   $('#mePaint').addEventListener('click', () => meSetTool('paint'));
   $('#meErase').addEventListener('click', () => meSetTool('erase'));
   $('#meWindow').addEventListener('click', () => meSetTool('window'));
+  $('#mePan').addEventListener('click', () => meSetTool('pan'));
   $('#meCrop').addEventListener('click', meCrop);
   $('#meUndo').addEventListener('click', meUndo);
   $('#meInvert').addEventListener('click', meInvert);
@@ -4965,16 +5003,11 @@ function bindGenerate() {
   $('#iePick').addEventListener('click', () => ieSetTool('pick'));
   $('#iePan').addEventListener('click', () => ieSetTool('pan'));
   $('#ieDeselect').addEventListener('click', ieSelectNone);
-  $('#ieZoomReset').addEventListener('click', ieZoomReset);
-  $('#ieStage').addEventListener('wheel', ieWheel, { passive: false });
-  $('#ieStage').addEventListener('pointerdown', ieStagePointerDown, true);
-  $('#ieStage').addEventListener('pointermove', ieStagePointerMove);
-  $('#ieStage').addEventListener('pointerup', ieStagePointerUp);
-  $('#ieStage').addEventListener('pointercancel', ieStagePointerUp);
-  // Stops the middle button's autoscroll.
-  $('#ieStage').addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
-  document.addEventListener('keyup', (e) => { if (e.key === ' ') ieSetSpace(false); });
-  window.addEventListener('blur', () => ieSetSpace(false));
+  bindView(views.ie);
+  bindView(views.me);
+  const releaseSpace = () => { setViewSpace(views.ie, false); setViewSpace(views.me, false); };
+  document.addEventListener('keyup', (e) => { if (e.key === ' ') releaseSpace(); });
+  window.addEventListener('blur', releaseSpace);
   $('#ieCrop').addEventListener('click', ieCrop);
   $('#ieUndo').addEventListener('click', ieUndo);
   $('#ieClear').addEventListener('click', ieClear);
@@ -4995,16 +5028,19 @@ function bindGenerate() {
       else if (k === 's') ieSetTool('select');
       else if (k === 'i') ieSetTool('pick');
       else if (k === 'h') ieSetTool('pan');
-      else if (e.key === ' ') { e.preventDefault(); document.activeElement?.blur(); ieSetSpace(true); }
-      else if (e.key === '+' || e.key === '=') ieZoom(1.5);
-      else if (e.key === '-') ieZoom(1 / 1.5);
-      else if (e.key === '0') ieZoomReset();
+      else if (viewKey(views.ie, e)) return;
       else if (e.key === '[' || e.key === ']') { const s = $('#ieSize'); s.value = Number(s.value) + (e.key === ']' ? 5 : -5); }
       return;
     }
     if (!$('#maskEditor').hidden) {
+      if (e.target.tagName === 'INPUT' && e.key !== 'Escape') return;
+      const mod = e.ctrlKey || e.metaKey;
       if (e.key === 'Escape') closeMaskEditor(false);
-      else if (e.key === 'z' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); meUndo(); }
+      else if (e.key.toLowerCase() === 'z' && mod) { e.preventDefault(); meUndo(); }
+      else if (mod || e.altKey) return;
+      else if (e.key === 'b') meSetTool('paint');
+      else if (e.key === 'h') meSetTool('pan');
+      else if (viewKey(views.me, e)) return;
       else if (e.key === 'x') meSetTool(me.tool === 'erase' ? 'paint' : 'erase');
       else if (e.key === 'w' && meManual()) meSetTool(me.tool === 'window' ? 'paint' : 'window');
       else if (e.key === '[' || e.key === ']') { const s = $('#meSize'); s.value = Number(s.value) + (e.key === ']' ? 5 : -5); }

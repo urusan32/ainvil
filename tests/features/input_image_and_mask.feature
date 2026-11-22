@@ -112,6 +112,43 @@ Feature: Input image and mask
     Then the brush size of the mask editor is 35
     And the "Window" button in the mask editor is hidden
 
+  Scenario: The mask editor zooms with the mouse wheel and +/-, and Reset Zoom fits the image again
+    Given an input image "photo.png" of 320×240 pixels
+    When I open the mask editor
+    Then the "Reset Zoom" button in the mask editor is disabled
+    When I remember the mask editor zoom
+    And I scroll the mouse wheel up over the mask editor at 80, 60
+    Then the mask editor is zoomed in
+    And the "Reset Zoom" button in the mask editor is enabled
+    When I paint a mask stroke from 100, 120 to 220, 120
+    Then the mask being edited has painted pixels around 160, 120
+    When I click "Reset Zoom" in the mask editor
+    Then the mask editor fits the image
+    When I press +
+    Then the mask editor is zoomed in
+    When I remember the mask editor zoom
+    And I press -
+    Then the mask editor is zoomed out
+    When I press 0
+    Then the mask editor fits the image
+
+  Scenario Outline: Panning a zoomed mask
+    Given an input image "photo.png" of 320×240 pixels
+    When I open the mask editor
+    And I press +
+    And I press +
+    And <how to pan>
+    And I drag the mask editor stage by 30, 20 screen pixels<with>
+    Then the mask editor is panned by 30, 20
+    And the mask being edited is empty
+
+    Examples:
+      | how to pan                        | with                    |
+      | I click "Pan" in the mask editor  |                         |
+      | I hold Space                      |                         |
+      | I press h                         |                         |
+      | I press b                         | with the middle button  |
+
   Scenario: A mask image is white where the image is regenerated
     Given an input image "photo.png" of 320×240 pixels
     When I drop a mask covering 40, 50 of size 100×60 on the mask box

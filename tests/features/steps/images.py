@@ -434,55 +434,66 @@ def ie_no_sel(ctx):
         raise AssertionError('The selection is shown')
 
 
-@then('the image editor zoom shows {string}')
-def ie_zoom_info(ctx, text):
-    got = ctx.app.ev('document.querySelector("#ieZoomInfo").textContent')
+# ---------- zoom and pan (both editors) ----------
+EDITORS = {'image': 'ie', 'mask': 'me'}
+
+
+def view(ctx, ed, *keys):
+    st = EDITORS[ed]
+    return ctx.app.ev('[' + ', '.join(f'(0, window.eval)("{st}.{k}")' for k in keys) + ']')
+
+
+@then('the {word} editor zoom shows {string}')
+def ed_zoom_info(ctx, ed, text):
+    got = ctx.app.ev(f'document.querySelector("#{EDITORS[ed]}ZoomInfo").textContent')
     if got != text:
         raise AssertionError(f'Zoom shows {got}')
 
 
-@when('I remember the image editor zoom')
-def ie_remember_zoom(ctx):
-    ctx.vars['zoom'] = ctx.app.ev('(0, window.eval)("ie.zoom")')
+@when('I remember the {word} editor zoom')
+def ed_remember_zoom(ctx, ed):
+    ctx.vars['zoom'] = view(ctx, ed, 'zoom')[0]
 
 
-@then('the image editor is zoomed {word}')
-def ie_zoomed(ctx, direction):
-    z = ctx.app.ev('(0, window.eval)("ie.zoom")')
+@then('the {word} editor is zoomed {word}')
+def ed_zoomed(ctx, ed, direction):
+    z = view(ctx, ed, 'zoom')[0]
     base = ctx.vars.get('zoom', 1)
     if (direction == 'in' and not z > base) or (direction == 'out' and not z < base):
         raise AssertionError(f'Zoom went from {base} to {z}')
 
 
-@then('the image editor fits the image')
-def ie_fit(ctx):
-    z = ctx.app.ev('[(0, window.eval)("ie.zoom"), (0, window.eval)("ie.panX"), (0, window.eval)("ie.panY")]')
+@then('the {word} editor fits the image')
+def ed_fit(ctx, ed):
+    z = view(ctx, ed, 'zoom', 'panX', 'panY')
     if z != [1, 0, 0]:
         raise AssertionError(f'Zoom/pan: {z}')
 
 
-@when('I scroll the mouse wheel {word} over the image editor at {int}, {int}')
-def ie_wheel(ctx, direction, x, y):
-    ctx.app.js(f'''const c = {IE_CANVAS}; document.querySelector("#ieStage").dispatchEvent(new WheelEvent("wheel", {{ deltaY: args[0], bubbles: true, cancelable: true, ...__t.client(c, args[1], args[2]) }}));''',
+@when('I scroll the mouse wheel {word} over the {word} editor at {int}, {int}')
+def ed_wheel(ctx, direction, ed, x, y):
+    st = EDITORS[ed]
+    ctx.app.js(f'''const c = document.querySelector("#{st}Wrap canvas"); c.dispatchEvent(new WheelEvent("wheel", {{ deltaY: args[0], bubbles: true, cancelable: true, ...__t.client(c, args[1], args[2]) }}));''',
                -300 if direction == 'up' else 300, x, y)
 
 
-@when('I drag the image editor stage by {int}, {int} screen pixels{any}')
-def ie_pan(ctx, dx, dy, how):
+@when('I drag the {word} editor stage by {int}, {int} screen pixels{any}')
+def ed_pan(ctx, ed, dx, dy, how):
+    st = EDITORS[ed]
     button = 1 if 'middle' in how else 0
-    ctx.vars['pan0'] = ctx.app.ev('[(0, window.eval)("ie.panX"), (0, window.eval)("ie.panY")]')
-    ctx.app.js('''
-      const st = document.querySelector("#ieStage"), r = st.getBoundingClientRect();
-      const x = r.left + r.width / 2, y = r.top + r.height / 2, o = { button: args[2] };
-      __t.pointer(document.querySelector("#ieWrap canvas") || st, "pointerdown", { clientX: x, clientY: y }, o);
-      __t.pointer(st, "pointermove", { clientX: x + args[0], clientY: y + args[1] }, o);
-      __t.pointer(st, "pointerup", { clientX: x + args[0], clientY: y + args[1] }, o);
+    ctx.vars['pan0'] = view(ctx, ed, 'panX', 'panY')
+    ctx.app.js(f'''
+      const st = document.querySelector("#{st}Stage"), r = st.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2, o = {{ button: args[2] }};
+      __t.pointer(document.querySelector("#{st}Wrap canvas") || st, "pointerdown", {{ clientX: x, clientY: y }}, o);
+      __t.pointer(st, "pointermove", {{ clientX: x + args[0], clientY: y + args[1] }}, o);
+      __t.pointer(st, "pointerup", {{ clientX: x + args[0], clientY: y + args[1] }}, o);
     ''', dx, dy, button)
 
 
-@then('the image editor is panned by {int}, {int}')
-def ie_panned(ctx, dx, dy):
-    got = ctx.app.ev('[(0, window.eval)("ie.panX"), (0, window.eval)("ie.panY")]')
+@then('the {word} editor is panned by {int}, {int}')
+def ed_panned(ctx, ed, dx, dy):
+    got = view(ctx, ed, 'panX', 'panY')
     x0, y0 = ctx.vars.get('pan0', [0, 0])
     if abs(got[0] - x0 - dx) > 0.5 or abs(got[1] - y0 - dy) > 0.5:
         raise AssertionError(f'Panned by {got[0] - x0:.1f}, {got[1] - y0:.1f}')
