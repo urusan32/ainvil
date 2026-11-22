@@ -54,7 +54,11 @@ def node(ctx, nid):
 
 # ---------- generating ----------
 def wait_idle(ctx, timeout=GEN_TIMEOUT):
-    ctx.app.wait('!(0, window.eval)("busy")', timeout, 'The generation did not finish')
+    # The identical-job dialog waits for an answer, so it ends the wait instead of the timeout.
+    ctx.app.wait('!(0, window.eval)("busy") || !document.querySelector("#dupDlg").hidden', timeout, 'The generation did not finish')
+    if not ctx.app.ev('document.querySelector("#dupDlg").hidden'):
+        raise AssertionError('The generation is waiting in the "Identical job" dialog: '
+                             + ctx.app.ev('document.querySelector("#dupText").textContent'))
 
 
 # ---------- test images ----------

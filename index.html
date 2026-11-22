@@ -209,6 +209,8 @@ input[type=search] { background: var(--input); border: 1px solid var(--line); bo
 .dialog-head .spacer { flex: 1; }
 .dialog-head label { display: flex; align-items: center; gap: 6px; }
 .dialog-head select { width: auto; margin: 0; }
+.dialog.narrow { width: min(520px, calc(100vw - 32px)); }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .hist-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 80px; }
 .hist-row { display: grid; grid-template-columns: 160px 1fr; gap: 12px; border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: var(--bg2); }
 .hist-row .actions { margin-top: 6px; gap: 4px; }
@@ -664,6 +666,18 @@ table.map td:first-child .hint { display: block; }
     </div>
     <div class="hint">Generate jobs run one after another, each with its batch count of images. The settings are taken when Generate is pressed.</div>
     <div class="hist-list" id="jobsList"></div>
+  </div>
+</div>
+
+<!-- Identical Generate job warning -->
+<div id="dupDlg" class="overlay" hidden>
+  <div class="dialog narrow" role="alertdialog" aria-labelledby="dupTitle" aria-describedby="dupText">
+    <div class="dialog-head"><h2 id="dupTitle">Identical job</h2></div>
+    <div id="dupText"></div>
+    <div class="dialog-buttons">
+      <button id="dupForce" title="Queue the job even though it makes the same images">Generate Anyway</button>
+      <button id="dupStop" class="primary" title="Don't queue this job (Esc)">Don't Generate</button>
+    </div>
   </div>
 </div>
 
@@ -2534,23 +2548,70 @@ async function waitForPrompt(id, cancelled, skipped = () => false) {
 //       cur (the prompt being waited for), done, skipped, images}
 const jobs = [];
 let jobSeq = 0, runningJob = null;
+// jobSig() of the last job that finished (not cancelled, no error); an identical fixed-seed job is warned about.
+let lastJobSig = null;
+
+// The job's prompts without filename prefixes (a %date:…% expansion doesn't make different images).
+function jobSig(prompts) {
+  return JSON.stringify(prompts.map((p) => Object.fromEntries(Object.entries(p.prompt).map(([id, n]) => {
+    const { filename_prefix, ...inputs } = n.inputs || {};
+    return [id, { ...n, inputs }];
+  }))));
+}
+function duplicateOf(job) {
+  if (!job.sig) return null;
+  const other = jobs.find((j) => j !== job && !j.cancelled && !j.error && j.sig === job.sig);
+  if (other) return `job #${other.n}, which hasn't finished yet`;
+  return lastJobSig === job.sig ? 'the last finished job' : null;
+}
+// Resolves true to generate anyway, false to stop.
+let dupAnswer = null;
+function askDuplicate(job, what) {
+  $('#dupText').textContent = `Job #${job.n} has exactly the same settings and seed${job.prompts.length > 1 ? 's' : ''} as ${what}, so it would make the same images. Turn on Random seed or change a setting to get new images.`;
+  $('#dupDlg').hidden = false;
+  $('#dupStop').focus();
+  return new Promise((resolve) => { dupAnswer = resolve; });
+}
+function answerDuplicate(force) {
+  if (!dupAnswer) return;
+  $('#dupDlg').hidden = true;
+  const r = dupAnswer;
+  dupAnswer = null;
+  r(force);
+}
 
 function multiJobs() { return config.clientPreferences.multipleJobs; }
 
 function runGenerate() {
   if (busy && !multiJobs()) return;
   if (exBusy) return setStatus('An Extras run is in progress; wait for it or cancel it first.', 'error');
-  if (!busy && config.clientPreferences.galleryClear === 'generate') clearGallery(true);
+  // Cleared once the job is accepted, so stopping at the identical-job warning keeps the gallery.
+  const clear = !busy && config.clientPreferences.galleryClear === 'generate';
   const count = clampInt(gen.batchCount, 1, 128, 1);
+  const fixedSeed = !gen.randomSeed, before = jobs.map((j) => j.ready);
   const job = {
     n: ++jobSeq, state: 'preparing', prompts: [], done: 0, skipped: 0, images: 0,
     info: { fw: gen.fwName, mode: currentMode(), model: gen.model, text: gen.prompt, count, width: gen.width, height: gen.height, batchSize: gen.batchSize, steps: gen.steps },
   };
   // prepare() reads the form synchronously, so later edits don't change this job.
-  job.ready = prepare(count).then((r) => {
+  job.ready = prepare(count).then(async (r) => {
     Object.assign(job, { mode: r.mode, outIds: r.outIds, state: 'queued' });
     job.prompts = r.seeds.map((seed) => ({ seed, prompt: buildPrompt(r.fw, r.mode, r.params(seed)) }));
     job.info.seeds = r.seeds;
+    // Random seeds can match too (e.g. after Use Seed), but only a fixed seed is checked.
+    job.sig = jobSig(job.prompts);
+    if (fixedSeed) {
+      // Earlier jobs may still be preparing (or asking this), so compare once they're ready.
+      await Promise.all(before);
+      const what = !job.cancelled && duplicateOf(job);
+      if (what && !(await askDuplicate(job, what))) {
+        job.cancelled = job.stopped = true;
+        if (job !== runningJob) jobs.splice(jobs.indexOf(job), 1);
+        setStatus(`${multiJobs() ? `Job #${job.n}: ` : ''}Not generated: identical to ${what}.`);
+        return;
+      }
+    }
+    if (clear && !job.cancelled) clearGallery(true);
   }).catch((e) => { job.error = e; }).finally(renderJobs);
   jobs.push(job);
   setBusy(true);
@@ -2566,7 +2627,7 @@ async function runJobs() {
     const job = runningJob = jobs[0];
     await job.ready;
     if (!job.cancelled) await runJob(job);
-    else setStatus(multiJobs() ? `Job #${job.n}: Cancelled.` : 'Cancelled.');
+    else if (!job.stopped) setStatus(multiJobs() ? `Job #${job.n}: Cancelled.` : 'Cancelled.');
     jobs.shift();
     runningJob = null;
     renderJobs();
@@ -2616,6 +2677,7 @@ async function runJob(job) {
       renderGallery();
     }
     if (job.cancelled) throw new Error('Cancelled');
+    if (job.sig) lastJobSig = job.sig;
     setStatus(`${tag}Done — ${job.images} image(s), ${job.mode}${job.skipped ? ` (${job.skipped} skipped)` : ''}.`, 'ok');
   } catch (e) {
     console.error(e);
@@ -4890,6 +4952,9 @@ function bindGenerate() {
   $('#jobsCancelAll').addEventListener('click', cancelAllJobs);
   $('#jobsClose').addEventListener('click', closeJobs);
   $('#jobsDlg').addEventListener('click', (e) => { if (e.target.id === 'jobsDlg') closeJobs(); });
+  $('#dupStop').addEventListener('click', () => answerDuplicate(false));
+  $('#dupForce').addEventListener('click', () => answerDuplicate(true));
+  $('#dupDlg').addEventListener('click', (e) => { if (e.target.id === 'dupDlg') answerDuplicate(false); });
   $('#btnClear').addEventListener('click', clearGenerate);
   $('#btnWorkflow').addEventListener('click', generateWorkflowFile);
   $('#prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runGenerate(); } });
@@ -5052,6 +5117,7 @@ function bindGenerate() {
       else if (e.key === 'ArrowRight') stepViewer(1);
       return;
     }
+    if (!$('#dupDlg').hidden) { if (e.key === 'Escape') answerDuplicate(false); return; }
     if (!$('#jobsDlg').hidden && e.key === 'Escape') return closeJobs();
     if (!$('#historyDlg').hidden && e.key === 'Escape') closeHistory();
     if (!$('#stashDlg').hidden && e.key === 'Escape') closeStash();

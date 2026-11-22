@@ -21,6 +21,7 @@ Ainvil is a single-page web app for common image generation workflows with Comfy
   - The **Search** box next to the model list shows only models whose names contain all the words you type.
   - **Skip** (while generating) skips the image being generated; the rest of the job goes on. **Cancel** cancels the whole running job.
   - Pressing **Generate** again while a job runs queues another job with the settings of that moment (Client Preferences › *Allow multiple jobs*). Jobs run one after another. **Manage Jobs** (next to the progress bar) lists the running and queued jobs, each with **Cancel**, and **Cancel All Jobs**.
+  - With Random seed off, a job that is exactly the same as a queued or running job, or as the last finished job (same settings, seeds and input images; only the filename prefix may differ), would make the same images, so Generate asks first: **Don't Generate** (the default, also Esc) or **Generate Anyway**. With Random seed on there's no warning.
   - **Clear** resets the page.
   - **Generate Workflow** downloads the ComfyUI API-format workflow for the first image instead of running it.
   - Drop a PNG made by Ainvil (or ComfyUI with the same workflow) onto the Main section to use it as a template. This loads its prompts, model, generation parameters, LoRAs and custom parameters. For img2img and inpainting it also loads the input image and mask, if they are still in the server's `input/` folder. The seed is loaded with Random turned off. A `%date:…%` filename prefix is kept as the template, not replaced by its expanded value.

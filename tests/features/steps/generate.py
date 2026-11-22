@@ -536,3 +536,19 @@ def differs_inside(ctx, x, y, size):
     ''', {'x': x, 'y': y, 'w': size[0], 'h': size[1]})
     if any(d < 10 for d in diffs):
         raise AssertionError(f'Largest pixel differences inside the mask: {diffs}')
+
+
+@then('the identical job dialog says {string}')
+def dup_says(ctx, text):
+    ctx.app.wait('!document.querySelector("#dupDlg").hidden && document.querySelector("#dupDlg").innerText.includes(args[0])', 30,
+                 lambda: f'Identical job dialog: "{ctx.app.ev("document.querySelector(`#dupDlg`).hidden ? `(hidden)` : document.querySelector(`#dupText`).textContent")}"', text)
+
+
+@then('the identical job dialog is hidden')
+def dup_hidden(ctx):
+    ctx.app.wait('document.querySelector("#dupDlg").hidden', 5, 'The identical job dialog is open')
+
+
+@then('the "Don\'t Generate" button has the focus')
+def dup_focus(ctx):
+    ctx.app.wait('document.activeElement?.id === "dupStop"', 5, 'The "Don\'t Generate" button does not have the focus')

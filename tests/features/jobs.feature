@@ -79,6 +79,7 @@ Feature: Generate jobs: skip, cancel and queueing
       | safe, a lighthouse on a cliff |
 
   Scenario: Cancel All Jobs cancels the running and the queued jobs
+    Given "Random" is checked
     When I fill in
       | Width       | 1024 |
       | Height      | 1024 |
@@ -94,6 +95,73 @@ Feature: Generate jobs: skip, cancel and queueing
     When I press Escape
     Then the "Cancel All Jobs" button is hidden
 
+  Scenario: An identical job with a fixed seed asks first, and Don't Generate stops it
+    Given the configuration has "clientPreferences.galleryClear" set to "generate"
+    When I fill in
+      | Width  | 256 |
+      | Height | 256 |
+      | Steps  | 4   |
+    And I generate
+    And I start generating again
+    Then the identical job dialog says "Job #2 has exactly the same settings and seed as the last finished job"
+    And the "Don't Generate" button has the focus
+    When I click "Don't Generate"
+    And the generation finishes
+    Then the identical job dialog is hidden
+    And the status says "Job #2: Not generated: identical to the last finished job."
+    And the Output Gallery shows 1 image
+    And the Manage Jobs button says "Manage Jobs"
+
+  Scenario: Escape also stops an identical job
+    When I fill in
+      | Width  | 256 |
+      | Height | 256 |
+      | Steps  | 4   |
+    And I generate
+    And I start generating again
+    And the identical job dialog says "the last finished job"
+    And I press Escape
+    And the generation finishes
+    Then the status says "Job #2: Not generated: identical to the last finished job."
+
+  Scenario: Generate Anyway queues the identical job
+    Given the configuration has "clientPreferences.galleryClear" set to "never"
+    When I fill in
+      | Width  | 256 |
+      | Height | 256 |
+      | Steps  | 4   |
+    And I generate
+    And I start generating again
+    And the identical job dialog says "the last finished job"
+    And I click "Generate Anyway"
+    And the generation finishes
+    Then the status says "Job #2: Done — 1 image(s), txt2img."
+    And the gallery images have the seeds 2000, 2000
+
+  Scenario: A job identical to one that hasn't finished yet asks too
+    When I start generating
+    And I start generating again
+    Then the identical job dialog says "as job #1, which hasn't finished yet"
+    When I click "Don't Generate"
+    And the generation finishes
+    Then the status says "Job #1: Done — 1 image(s), txt2img."
+    And the Output Gallery shows 1 image
+
+  Scenario: A changed setting or Random seed makes a job different
+    Given the configuration has "clientPreferences.galleryClear" set to "never"
+    When I fill in
+      | Width  | 256 |
+      | Height | 256 |
+      | Steps  | 4   |
+    And I generate
+    And I set "Steps" to "5"
+    And I generate
+    And I check "Random"
+    And I generate
+    And I generate
+    Then the identical job dialog is hidden
+    And the Output Gallery shows 4 images
+
   Scenario: Without multiple jobs, Generate waits for the running job
     Given the configuration has "clientPreferences.multipleJobs" set to false
     When I start generating
@@ -105,6 +173,7 @@ Feature: Generate jobs: skip, cancel and queueing
 
   Scenario Outline: When the Output Gallery is cleared
     Given the configuration has "clientPreferences.galleryClear" set to "<clear>"
+    And "Random" is checked
     When I fill in
       | Prompt | safe, a lighthouse on a cliff |
       | Width  | 256                           |
@@ -122,6 +191,7 @@ Feature: Generate jobs: skip, cancel and queueing
 
   Scenario: With "When each job starts", a queued job clears the previous job's images
     Given the configuration has "clientPreferences.galleryClear" set to "jobStart"
+    And "Random" is checked
     When I fill in
       | Prompt | safe, a lighthouse on a cliff |
       | Width  | 256                           |
@@ -134,6 +204,7 @@ Feature: Generate jobs: skip, cancel and queueing
 
   Scenario: Automatic clears can add the images to the Image Stash
     Given the configuration has "clientPreferences.autoStash" set to "auto"
+    And "Random" is checked
     When I fill in
       | Prompt | safe, a lighthouse on a cliff |
       | Width  | 256                           |
